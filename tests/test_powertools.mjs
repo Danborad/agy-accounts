@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { once } from 'node:events';
 import { test } from 'node:test';
 import { createBridge, validateSettings, webSettings, localizeStagePrompt, adaptNativeBindings, adaptPluginSource } from '../powertools/server.mjs';
 import { createAccountClient } from '../powertools/account-client.mjs';
+import { buildPreviewHtml } from '../powertools/preview.mjs';
 
 const secret = 'f'.repeat(64);
 const headers = { 'X-Agy-Powertools-Bridge': secret, 'X-Agy-Powertools': '1',
@@ -160,4 +161,60 @@ test('设置页只放自动切换开关与核心更新，不再重复放账号�
     assert.equal(out.split('h(globalThis.__agyWebFailoverSetting),h(globalThis.__agyWebCoreUpdate),h(About),').length - 1, 2);
     assert.ok(!out.includes('__agyWebAccountsPanel),h(globalThis.__agyWebCoreUpdate)'));
     assert.ok(!out.includes('h(Quotas)'));
+});
+
+test('HTML 沙箱预览支持同目录内联与跳转，并拒绝敏感目录与路径穿越', async t => {
+    const root = mkdtempSync(join(tmpdir(), 'agy-preview-test-'));
+    const work = join(root, 'site');
+    const secretDir = join(root, '.gemini');
+    mkdirSync(work, { recursive: true });
+    mkdirSync(secretDir, { recursive: true });
+    writeFileSync(join(root, 'outside.html'), '<h1>outside</h1>');
+    writeFileSync(join(secretDir, 'leak.html'), '<h1>secret</h1>');
+    writeFileSync(join(work, 'style.css'), 'body { color: lime; }');
+    writeFileSync(join(work, 'app.js'), 'window.ran = true;');
+    writeFileSync(join(work, 'icon.svg'), '<svg xmlns="http://www.w3.org/2000/svg"></svg>');
+    writeFileSync(join(work, 'sub.html'), '<!doctype html><html><body><h2>Sub</h2></body></html>');
+    writeFileSync(join(work, 'index.html'), [
+        '<!doctype html><html><head>',
+        '<link rel="stylesheet" href="./style.css">',
+        '<link rel="stylesheet" href="../outside.html">',
+        '</head><body>',
+        '<img src="./icon.svg">',
+        '<a href="./sub.html">next</a>',
+        '<script src="./app.js"></script>',
+        '</body></html>',
+    ].join('\n'));
+    symlinkSync(join(secretDir, 'leak.html'), join(work, 'evil-link.html'));
+
+    const page = buildPreviewHtml({ path: `file://${join(work, 'index.html')}` });
+    assert.equal(page.name, 'index.html');
+    assert.equal(page.inlinedAssets, 3);
+    assert.match(page.html, /body \{ color: lime; \}/);
+    assert.match(page.html, /window\.ran = true;/);
+    assert.match(page.html, /data:image\/svg\+xml;base64,/);
+    assert.match(page.html, /agy-html-preview-nav/);
+    assert.ok(!page.html.includes('<h1>outside</h1>'));
+
+    const sub = buildPreviewHtml({ basePath: page.path, href: './sub.html#top' });
+    assert.equal(sub.name, 'sub.html');
+    assert.match(sub.html, /<h2>Sub<\/h2>/);
+
+    assert.throws(() => buildPreviewHtml({ basePath: page.path, href: '../outside.html' }));
+    assert.throws(() => buildPreviewHtml({ basePath: page.path, href: 'https://example.com/a.html' }));
+    assert.throws(() => buildPreviewHtml({ path: join(work, 'evil-link.html') }));
+    assert.throws(() => buildPreviewHtml({ path: join(secretDir, 'leak.html') }));
+    assert.throws(() => buildPreviewHtml({ path: '/etc/passwd' }));
+    assert.throws(() => buildPreviewHtml({ path: join(work, 'app.js') }));
+
+    const server = createBridge({ plugin: fixture(), secret, scriptSource: '' });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    t.after(() => new Promise(resolve => server.close(resolve)));
+    const resp = await fetch(`http://127.0.0.1:${server.address().port}/rpc`, {
+        method: 'POST', headers, body: JSON.stringify({ id: 1, method: 'preview.html', path: join(work, 'index.html') }),
+    });
+    assert.equal(resp.status, 200);
+    const data = await resp.json();
+    assert.equal(data.name, 'index.html');
 });

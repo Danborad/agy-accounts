@@ -15,7 +15,8 @@ export async function verifyPlugin(pluginDir, dataDir) {
   const origin = `https://127.0.0.1:${hub.httpsPort}`;
   const secret = randomBytes(32).toString('hex');
   const accountScript = readFileSync(new URL('./accounts.js', import.meta.url), 'utf8') + '\n'
-    + readFileSync(new URL('./core-update.js', import.meta.url), 'utf8');
+    + readFileSync(new URL('./core-update.js', import.meta.url), 'utf8') + '\n'
+    + readFileSync(new URL('./html-preview.js', import.meta.url), 'utf8');
   const bridge = createBridge({ plugin, secret, home, accountScript,
     scriptSource: readFileSync(new URL('./browser.js', import.meta.url), 'utf8'), accountClient: createAccountClient() });
   bridge.listen(0, '127.0.0.1');

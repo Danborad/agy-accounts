@@ -5,6 +5,7 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { createAccountClient } from './account-client.mjs';
+import { buildPreviewHtml } from './preview.mjs';
 
 const MAX_BODY = 64 * 1024;
 const RESTRICTED = { multiAccount: false, autoSwitchAccount: false, proxyEnabled: false, fileContextMenu: false };
@@ -120,7 +121,7 @@ export function createBridge({ plugin, secret, home = homedir(), service = 'agy-
         || !Number.isSafeInteger(request.id) || request.id <= 0 || typeof request.method !== 'string') throw Error('请求格式无效');
     const current = webSettings(plugin.store.get());
     if (!current.enabled && !request.method.startsWith('serverAccounts.') && !request.method.startsWith('coreUpdate.')
-        && !['settings.get', 'settings.set', 'update.check', 'update.status', 'update.install'].includes(request.method)) {
+        && !['settings.get', 'settings.set', 'update.check', 'update.status', 'update.install', 'preview.html'].includes(request.method)) {
       throw Error('Powertools 已关闭');
     }
     switch (request.method) {
@@ -212,6 +213,8 @@ export function createBridge({ plugin, secret, home = homedir(), service = 'agy-
       case 'update.install':
         if (!accountClient || !/^\d+\.\d+\.\d+$/.test(request.version || '')) throw Error('插件更新版本无效');
         return accountClient('plugin_update_start', { version: request.version });
+      case 'preview.html':
+        return buildPreviewHtml({ path: request.path, basePath: request.basePath, href: request.href });
       default: throw Error('网页版暂不支持此桌面操作；切号请使用内置账号页。');
     }
   };
@@ -270,7 +273,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const plugin = await loadPlugin(pluginDir, dataDir, appDataDir);
   const scriptSource = readFileSync(new URL('./browser.js', import.meta.url), 'utf8');
   const accountScript = readFileSync(new URL('./accounts.js', import.meta.url), 'utf8') + '\n'
-    + readFileSync(new URL('./core-update.js', import.meta.url), 'utf8');
+    + readFileSync(new URL('./core-update.js', import.meta.url), 'utf8') + '\n'
+    + readFileSync(new URL('./html-preview.js', import.meta.url), 'utf8');
   const accountClient = createAccountClient({ base: process.env.AGY_ACCOUNTS_URL || 'http://127.0.0.1:8790' });
   const server = createBridge({ plugin, secret, home, service: process.env.AGY_POWERTOOLS_SERVICE || 'agy-server',
     scriptSource, accountScript, accountClient });
