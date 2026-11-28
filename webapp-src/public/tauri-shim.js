@@ -815,14 +815,42 @@
         return (await scanLocalAccounts()).accounts;
       case "import_custom_db":
         throw new Error("网页版不能直接读取本机路径，请改用“选择文件…”导入。");
+      case "export_accounts":
+        return await api("/api/accounts/export", {
+          method: "POST",
+          body: JSON.stringify({ accountIds: args.accountIds || [] })
+        });
+      case "save_account_export": {
+        var exported = await api("/api/accounts/export", {
+          method: "POST",
+          body: JSON.stringify({ accountIds: args.accountIds || [] })
+        });
+        var payload = {
+          schema_version: exported.schema_version || 2,
+          accounts: exported.accounts || []
+        };
+        var filename = typeof args.path === "string" && args.path.trim()
+          ? args.path.trim().replace(/^.*[\\/]/, "")
+          : "antigravity-accounts.json";
+        if (!/\.json$/i.test(filename)) filename += ".json";
+        var blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json;charset=utf-8" });
+        var blobUrl = URL.createObjectURL(blob);
+        var link = document.createElement("a");
+        link.href = blobUrl;
+        link.download = filename;
+        link.style.display = "none";
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(function () { URL.revokeObjectURL(blobUrl); }, 1000);
+        return payload.accounts.length;
+      }
       case "start_oauth_login":
       case "prepare_oauth_url":
       case "complete_oauth_login":
       case "submit_oauth_code":
       case "cancel_oauth_login":
       case "sync_account_from_db":
-      case "export_accounts":
-      case "save_account_export":
       case "download_and_install_update":
       case "quit_app":
         throw webLoginError();

@@ -1109,6 +1109,30 @@ class PanelTest(unittest.TestCase):
         self.assertEqual(status, 200, data)
         self.assertEqual(data["account"]["name"], "clear@example.com")
 
+    def test_web_export_accounts_returns_transfer_json_and_validates_ids(self):
+        self.login()
+        self.write_token(json.dumps({
+            "token": {"refresh_token": "1//export-live-refresh-token",
+                      "email": "exp@example.com"},
+        }))
+        self.assertEqual(self.save("导出备注")[0], 200)
+        account_id = self.account_id("导出备注")
+
+        status, data, _ = self.request("POST", "/api/accounts/export", {"accountIds": [account_id]})
+        self.assertEqual(status, 200, data)
+        self.assertEqual(data["schema_version"], 2)
+        self.assertEqual(len(data["accounts"]), 1)
+        item = data["accounts"][0]
+        self.assertEqual(item["email"], "exp@example.com")
+        self.assertEqual(item["refresh_token"], "1//export-live-refresh-token")
+        self.assertEqual(item["name"], "导出备注")
+        self.assertEqual(item["custom_label"], "导出备注")
+
+        # 导出结果必须能被导入流程直接解析
+        self.assertEqual(self.request("POST", "/api/accounts/export", {"accountIds": []})[0], 400)
+        self.assertEqual(self.request("POST", "/api/accounts/export", {"accountIds": ["../etc"]})[0], 400)
+        self.assertEqual(self.request("POST", "/api/accounts/export", {"accountIds": [account_id]}, auth=False)[0], 401)
+
     def test_stale_core_update_state_expires_after_crash(self):
         root = os.path.join(self.tmp, "core-updates")
         agy_accounts.ensure_dir(root)

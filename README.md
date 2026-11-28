@@ -374,6 +374,7 @@ python3 agy_accounts.py --version
 | `POST` | `/api/accounts/import-token` | `{"refreshToken":"1//...","name":"..."}` 校验并导入单个令牌 |
 | `POST` | `/api/accounts/import-file` | `{"filename":"...","data":"<base64>"}` 导入 JSON 导出或 `state.vscdb` |
 | `POST` | `/api/accounts/scan` | 扫描当前 Antigravity 登录与已知 IDE 状态库并导入 |
+| `POST` | `/api/accounts/export` | `{"accountIds":["..."]}` 导出所选账号为 Switch 兼容 JSON |
 | `POST` | `/api/accounts/{id}/switch` | 切换账号 |
 | `POST` | `/api/accounts/{id}/rename` | `{"name":"..."}` 改显示名 |
 | `POST` | `/api/accounts/{id}/delete` | 删除快照 |

@@ -43,7 +43,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Dict, Iterator, List, Optional, Tuple
 
 APP_NAME = "agy-accounts"
-VERSION = "1.11.1"
+VERSION = "1.11.2"
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 WEBAPP_DIR = os.path.join(BASE_DIR, "webapp")
@@ -1553,6 +1553,39 @@ def scan_local_token_records(cfg: Dict[str, Any]) -> List[Tuple[str, str, str, s
     return records
 
 
+def export_accounts_payload(cfg: Dict[str, Any], account_ids: Any) -> Dict[str, Any]:
+    """按选中的账号 ID 生成兼容 Switch 导入格式的 JSON 导出（需要面板已登录会话）。"""
+    if not isinstance(account_ids, list) or not account_ids:
+        raise ApiError(400, "请选择要导出的账号")
+    if len(account_ids) > MAX_IMPORT_TOKENS:
+        raise ApiError(400, "单次最多导出 %d 个账号" % MAX_IMPORT_TOKENS)
+    items: List[Dict[str, Any]] = []
+    seen = set()
+    for raw_id in account_ids:
+        if not isinstance(raw_id, str):
+            raise ApiError(400, "账号标识不合法")
+        account_id = safe_account_id(raw_id)
+        if account_id in seen:
+            continue
+        seen.add(account_id)
+        _path, token, meta = read_target_token(cfg, account_id)
+        refresh = refresh_token_of(token)
+        if not refresh:
+            raise ApiError(400, "账号「%s」缺少 refresh_token，无法导出" % (meta.get("name") or account_id))
+        email = str(meta.get("email") or "") or extract_email(token)
+        name = str(meta.get("name") or account_id).strip()
+        entry: Dict[str, Any] = {
+            "email": email,
+            "refresh_token": refresh,
+            "name": name,
+        }
+        if name and name != email:
+            entry["custom_label"] = name
+        items.append(entry)
+    log.info("已导出账号数量=%d", len(items))
+    return {"schema_version": 2, "accounts": items}
+
+
 def read_target_token(cfg: Dict[str, Any], account_id: str) -> Tuple[str, bytes, Dict[str, Any]]:
     path = account_dir(cfg, account_id)
     if not os.path.isdir(path):
@@ -2944,6 +2977,11 @@ class PanelHandler(BaseHTTPRequestHandler):
                 records = scan_local_token_records(self.app.cfg)
                 result = import_token_records(self.app.cfg, self.app.quota, records,
                                               self.app.operation_lock)
+                self._json(200, dict(result, ok=True))
+                return
+            if path == "/api/accounts/export":
+                body = self._read_body()
+                result = export_accounts_payload(self.app.cfg, body.get("accountIds"))
                 self._json(200, dict(result, ok=True))
                 return
             if path == "/api/status":

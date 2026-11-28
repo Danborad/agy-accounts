@@ -200,3 +200,38 @@ test('核心更新轮询容忍瞬时网络错误，恢复后仍能确认结果',
     expect(result.running).toBe('2.35.2');
     expect(result.message).toContain('2.35.2');
 });
+
+test('网页版导出账号调用后端接口并触发浏览器下载 JSON', async ({ page }) => {
+    const requests = [];
+    await page.route('http://localhost:4173/shim-export-test', route => route.fulfill({
+        contentType: 'text/html', body: '<div id="root"></div>',
+    }));
+    await page.route('http://localhost:4173/api/**', route => {
+        const request = route.request();
+        const pathname = new URL(request.url()).pathname;
+        requests.push({ path: pathname, method: request.method(), body: request.postData() });
+        if (pathname === '/api/accounts/export') {
+            return route.fulfill({
+                json: {
+                    ok: true,
+                    schema_version: 2,
+                    accounts: [{ email: 'a@example.com', refresh_token: '1//export-token', name: '主账号', custom_label: '主账号' }],
+                },
+            });
+        }
+        return route.fulfill({ json: { ok: true } });
+    });
+    await page.goto('http://localhost:4173/shim-export-test');
+    await page.addScriptTag({ content: shim });
+    const [download, count] = await Promise.all([
+        page.waitForEvent('download'),
+        page.evaluate(() => window.__TAURI_INTERNALS__.invoke('save_account_export', {
+            accountIds: ['acc-1'], path: 'antigravity-accounts-test.json',
+        })),
+    ]);
+    expect(count).toBe(1);
+    expect(download.suggestedFilename()).toBe('antigravity-accounts-test.json');
+    const exportedReq = requests.find(item => item.path === '/api/accounts/export');
+    expect(exportedReq).toBeTruthy();
+    expect(JSON.parse(exportedReq.body)).toEqual({ accountIds: ['acc-1'] });
+});
