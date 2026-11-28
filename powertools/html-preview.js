@@ -6,6 +6,26 @@
   const HTML_RE = /\.html?$/i;
   const states = new WeakMap();
 
+  const VIEWPORTS = [
+    { id: 'desktop', width: 0, sizeText: '100%', title: '自适应全宽（100%）', icon: 'desktop' },
+    { id: 'laptop', width: 1024, sizeText: '1024', title: '笔记本（1024px）', icon: 'laptop' },
+    { id: 'tablet', width: 768, sizeText: '768', title: '平板（768px）', icon: 'tablet' },
+    { id: 'mobile', width: 390, sizeText: '390', title: '标准手机（390px）', icon: 'mobile' },
+    { id: 'compact', width: 360, sizeText: '360', title: '小屏手机（360px）', icon: 'compact' },
+  ];
+
+  const ICONS = {
+    eye: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>',
+    code: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>',
+    back: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5"/><polyline points="12 19 5 12 12 5"/></svg>',
+    reload: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>',
+    desktop: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>',
+    laptop: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="11" rx="1.8"/><path d="M2 19h20"/></svg>',
+    tablet: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="2.5" width="16" height="19" rx="2.2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>',
+    mobile: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="2.5" width="12" height="19" rx="2.2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>',
+    compact: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="4" width="10" height="16" rx="2"/><line x1="12" y1="16.5" x2="12.01" y2="16.5"/></svg>',
+  };
+
   function cleanUri(raw) {
     if (typeof raw !== 'string') return '';
     const trimmed = raw.trim();
@@ -44,11 +64,13 @@
     catch { return clean.split('/').pop() || clean; }
   }
 
-  function createButton(label, testId, onClick, className = 'agy-preview-btn') {
+  function createIconButton(iconKey, title, testId, onClick, className = 'agy-preview-icon-btn') {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = className;
-    btn.textContent = label;
+    btn.innerHTML = ICONS[iconKey] || '';
+    btn.title = title;
+    btn.setAttribute('aria-label', title);
     btn.dataset.testid = testId;
     btn.addEventListener('click', onClick);
     return btn;
@@ -66,7 +88,7 @@
       currentPath: initialUri,
       history: [],
       mode: 'source', // 'source' | 'preview'
-      viewport: 'desktop', // 'desktop' | 'mobile'
+      viewport: 'desktop',
       loading: false,
       nonce: '',
       iframe: null,
@@ -76,11 +98,17 @@
 
     const fab = document.createElement('div');
     fab.className = 'agy-html-preview-fab';
-    const openBtn = createButton('预览 HTML', 'agy-html-preview-toggle', () => {
+    const openBtn = document.createElement('button');
+    openBtn.type = 'button';
+    openBtn.className = 'agy-preview-btn is-primary';
+    openBtn.dataset.testid = 'agy-html-preview-toggle';
+    openBtn.innerHTML = `${ICONS.eye}<span>预览</span>`;
+    openBtn.title = '在独立沙箱中预览当前 HTML';
+    openBtn.addEventListener('click', () => {
       state.mode = 'preview';
       render();
       void loadPreview({ path: state.currentPath });
-    }, 'agy-preview-btn is-primary');
+    });
     fab.append(openBtn);
 
     const panel = document.createElement('div');
@@ -93,25 +121,46 @@
 
     const left = document.createElement('div');
     left.className = 'agy-html-preview-group';
-    const sourceBtn = createButton('查看源码', 'agy-html-preview-source', () => {
-      state.mode = 'source';
-      render();
-    });
-    const backBtn = createButton('← 返回', 'agy-html-preview-back', () => {
+    const backBtn = createIconButton('back', '返回上一页', 'agy-html-preview-back', () => {
       const prev = state.history.pop();
       if (!prev) return;
       state.currentPath = prev;
       render();
       void loadPreview({ path: prev });
     });
-    const viewportBtn = createButton('手机 390px', 'agy-html-preview-viewport', () => {
-      state.viewport = state.viewport === 'desktop' ? 'mobile' : 'desktop';
+    const sourceBtn = createIconButton('code', '查看源码', 'agy-html-preview-source', () => {
+      state.mode = 'source';
       render();
     });
-    const reloadBtn = createButton('刷新', 'agy-html-preview-reload', () => {
+    const reloadBtn = createIconButton('reload', '刷新预览', 'agy-html-preview-reload', () => {
       void loadPreview({ path: state.currentPath });
     });
-    left.append(sourceBtn, backBtn, viewportBtn, reloadBtn);
+    left.append(backBtn, sourceBtn, reloadBtn);
+
+    const divider = document.createElement('span');
+    divider.className = 'agy-preview-divider';
+    divider.setAttribute('aria-hidden', 'true');
+    left.append(divider);
+
+    const seg = document.createElement('div');
+    seg.className = 'agy-preview-segmented';
+    seg.setAttribute('role', 'group');
+    seg.setAttribute('aria-label', '预览视口尺寸');
+    seg.dataset.testid = 'agy-html-preview-viewports';
+    const vpButtons = new Map();
+    for (const preset of VIEWPORTS) {
+      const btn = createIconButton(preset.icon, preset.title, `agy-html-preview-vp-${preset.id}`, () => {
+        state.viewport = preset.id;
+        render();
+      }, 'agy-preview-seg-btn');
+      btn.dataset.viewport = preset.id;
+      seg.append(btn);
+      vpButtons.set(preset.id, btn);
+    }
+    const sizePill = document.createElement('span');
+    sizePill.className = 'agy-preview-size-pill';
+    sizePill.dataset.testid = 'agy-html-preview-size';
+    left.append(seg, sizePill);
 
     const right = document.createElement('div');
     right.className = 'agy-html-preview-group agy-html-preview-meta';
@@ -152,9 +201,22 @@
 
     function render() {
       const previewing = state.mode === 'preview';
+      const activeVp = VIEWPORTS.find(v => v.id === state.viewport) || VIEWPORTS[0];
       host.classList.toggle('is-preview', previewing);
-      stage.classList.toggle('is-mobile', state.viewport === 'mobile');
-      viewportBtn.textContent = state.viewport === 'mobile' ? '桌面全宽' : '手机 390px';
+      stage.classList.toggle('is-framed', activeVp.width > 0);
+      stage.dataset.viewport = activeVp.id;
+      if (activeVp.width > 0) {
+        frameWrap.style.width = `${activeVp.width}px`;
+      } else {
+        frameWrap.style.width = '';
+      }
+      for (const [id, btn] of vpButtons) {
+        const active = id === activeVp.id;
+        btn.classList.toggle('is-active', active);
+        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      }
+      sizePill.textContent = activeVp.width > 0 ? `${activeVp.width}px` : '100%';
+      sizePill.title = activeVp.title;
       backBtn.hidden = state.history.length === 0;
       backBtn.disabled = state.loading;
       reloadBtn.disabled = state.loading;

@@ -55,11 +55,25 @@ test('文件查看器打开 HTML 显示沙箱预览、支持手机视角切换�
     await expect(frame.locator('h1')).toHaveText('Index Page');
     await expect(page.getByTestId('agy-html-preview-title')).toHaveText('index.html');
 
-    // 切换手机 390px 视角
-    await page.getByTestId('agy-html-preview-viewport').click();
+    // 切换多种常用视口预设（纯图标分段按钮：全宽 / 1024 / 768 / 390 / 360）
+    await expect(page.getByTestId('agy-html-preview-size')).toHaveText('100%');
+    await page.getByTestId('agy-html-preview-vp-tablet').click();
+    await expect(page.getByTestId('agy-html-preview-size')).toHaveText('768px');
+    const tabletBox = await iframe.boundingBox();
+    expect(Math.round(tabletBox.width)).toBeLessThanOrEqual(770);
+    expect(Math.round(tabletBox.width)).toBeGreaterThanOrEqual(760);
+
+    await page.getByTestId('agy-html-preview-vp-mobile').click();
+    await expect(page.getByTestId('agy-html-preview-size')).toHaveText('390px');
     const mobileBox = await iframe.boundingBox();
     expect(Math.round(mobileBox.width)).toBeLessThanOrEqual(392);
     expect(Math.round(mobileBox.width)).toBeGreaterThanOrEqual(386);
+
+    await page.getByTestId('agy-html-preview-vp-compact').click();
+    await expect(page.getByTestId('agy-html-preview-size')).toHaveText('360px');
+    const compactBox = await iframe.boundingBox();
+    expect(Math.round(compactBox.width)).toBeLessThanOrEqual(362);
+    expect(Math.round(compactBox.width)).toBeGreaterThanOrEqual(356);
 
     // 伪造错误 nonce 不触发跳转
     await page.evaluate(() => {
