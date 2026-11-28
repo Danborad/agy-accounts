@@ -1145,6 +1145,26 @@ class PanelTest(unittest.TestCase):
         self.assertEqual(job["state"], "failed")
         self.assertIn("超时", job["message"])
 
+    def test_old_core_update_history_hidden_once_newer_version_is_running(self):
+        root = os.path.join(self.tmp, "core-updates")
+        agy_accounts.ensure_dir(root)
+        agy_accounts.write_json_atomic(os.path.join(root, "state.json"), {
+            "id": "b" * 32, "version": "2.35.2", "state": "success",
+            "message": "已更新并重启：2.35.2", "at": agy_accounts.now() - 3600,
+        })
+        with mock.patch.object(self.app, "core_update_root", return_value=root), \
+                mock.patch.object(agy_accounts, "running_language_server_version", return_value="2.36.0"), \
+                mock.patch.object(agy_accounts, "staged_language_server_version", return_value=""):
+            info = self.app.powertools_update()
+            self.assertEqual(info["running"], "2.36.0")
+            self.assertEqual(info["update"], {})
+        # 运行版本与记录一致时仍正常展示该次成功记录
+        with mock.patch.object(self.app, "core_update_root", return_value=root), \
+                mock.patch.object(agy_accounts, "running_language_server_version", return_value="2.35.2"), \
+                mock.patch.object(agy_accounts, "staged_language_server_version", return_value=""):
+            info = self.app.powertools_update()
+            self.assertEqual(info["update"]["version"], "2.35.2")
+
 
 class UsagePerformanceTest(unittest.TestCase):
     @staticmethod

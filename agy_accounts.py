@@ -43,7 +43,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Dict, Iterator, List, Optional, Tuple
 
 APP_NAME = "agy-accounts"
-VERSION = "1.11.2"
+VERSION = "1.11.3"
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 WEBAPP_DIR = os.path.join(BASE_DIR, "webapp")
@@ -3131,6 +3131,14 @@ class App:
             job["message"] = "上次核心更新状态已超时未确认，请先核对当前版本"
         return job
 
+    def _visible_core_update_job(self, running: str) -> Dict[str, Any]:
+        job = self.core_update_job()
+        # 如果线上核心已经高于上次已结束的更新记录（例如外部自动升级到新版），不再展示过时的旧版本记录。
+        if (running and job.get("state") in ("success", "failed")
+                and job.get("version") and version_is_newer(running, str(job["version"]))):
+            return {}
+        return job
+
     def start_core_update(self, version: str) -> Dict[str, Any]:
         if not isinstance(version, str) or not re.fullmatch(r"\d+\.\d+\.\d+", version):
             raise ApiError(400, "核心版本无效，请先检查更新")
@@ -3250,7 +3258,7 @@ class App:
             status["available"] = bool(status["running"]
                                        and version_is_newer(status["latest"], status["running"]))
         status.pop("binary", None)
-        return dict(status, check=checked, update=self.core_update_job(), canApply=self.core_update_enabled())
+        return dict(status, check=checked, update=self._visible_core_update_job(status["running"]), canApply=self.core_update_enabled())
 
     def check_powertools_update(self) -> None:
         """后台只查询官方版本，不下载、不重启，立即返回给网页轮询。"""

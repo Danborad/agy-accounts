@@ -93,3 +93,21 @@ test('核心更新必须二次确认，取消不执行，失败不误报完成',
     expect(await page.evaluate(() => window.applyCalls)).toEqual([{ version: '2.35.1', confirmed: true }]);
     await expect(page.getByTestId('agy-core-update-progress')).toContainText('更新失败');
 });
+
+test('核心已升至更高版本时，隐藏旧版本的“已更新并重启”历史提示', async ({ page }) => {
+    await page.route('http://localhost:4173/update-test', route => route.fulfill({ contentType: 'text/html', body: '<div id="root"></div>' }));
+    await page.goto('http://localhost:4173/update-test');
+    await page.evaluate(() => {
+        window.__agyPowertoolsWeb = { rpc: async () => ({
+            running: '2.36.0', latest: '2.36.0', available: false, canApply: true,
+            check: { state: 'success', latest: '2.36.0', checked_at: 123 },
+            update: { state: 'success', version: '2.35.2', message: '已更新并重启：2.35.2' },
+        }) };
+    });
+    await page.addScriptTag({ content: react });
+    await page.addScriptTag({ content: script });
+    await page.evaluate(() => window.mountUpdate());
+    await expect(page.getByTestId('agy-core-update-running')).toContainText('2.36.0');
+    await expect(page.getByTestId('agy-core-update-status')).toContainText('官方最新版本');
+    await expect(page.getByTestId('agy-core-update-progress')).toHaveCount(0);
+});

@@ -70,7 +70,8 @@
         h('span', { 'data-testid': 'agy-core-update-running' }, `当前版本：${info ? info.running || '无法确认' : '读取中…'}`),
         h('span', { 'data-testid': 'agy-core-update-latest' }, `官方最新：${info?.check?.latest || '未检查'}`)),
       h('p', { role: info?.check?.state === 'failed' ? 'alert' : 'status', 'data-testid': 'agy-core-update-status' }, status),
-      info?.update?.message && h('p', { role: info.update.state === 'failed' ? 'alert' : 'status', 'data-testid': 'agy-core-update-progress' }, info.update.message),
+      info?.update?.message && (updating || !info?.running || !info?.update?.version || info.update.version === info.running || info.update.state === 'failed')
+        && h('p', { role: info.update.state === 'failed' ? 'alert' : 'status', 'data-testid': 'agy-core-update-progress' }, info.update.message),
       info?.check?.checked_at > 0 && h('p', { className: 'pt-muted', style: { fontSize: 11 } },
         `上次成功检查：${new Date(info.check.checked_at * 1000).toLocaleString()}`),
       info?.available && !info?.canApply && h('p', { className: 'pt-muted' }, '核心更新服务未安装，请管理员完成部署。'),
