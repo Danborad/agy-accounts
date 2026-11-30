@@ -23,9 +23,16 @@ function fixture() {
   return { bundle, bytes, release };
 }
 
-test('安装包校验拒绝损坏、路径穿越和版本不匹配', () => {
+test('安装包校验拒绝损坏、路径穿越和版本不匹配，允许 mcp_config.json', () => {
   const { bundle, bytes } = fixture();
   assert.equal(decodeVerifiedPackage(bytes, digest(bytes), '2.14.3').version, '2.14.3');
+  const mcpBytes = Buffer.from('{"mcpServers":{}}');
+  bundle.files.push({ path: 'mcp_config.json', data: mcpBytes.toString('base64'), sha256: digest(mcpBytes) });
+  const withMcp = gzipSync(JSON.stringify(bundle));
+  assert.equal(decodeVerifiedPackage(withMcp, digest(withMcp), '2.14.3').files.length, 7);
+  bundle.files.push({ path: 'unknown.txt', data: mcpBytes.toString('base64'), sha256: digest(mcpBytes) });
+  const withUnknown = gzipSync(JSON.stringify(bundle));
+  assert.throws(() => decodeVerifiedPackage(withUnknown, digest(withUnknown), '2.14.3'));
   assert.throws(() => decodeVerifiedPackage(bytes, 'f'.repeat(64), '2.14.3'));
   assert.throws(() => decodeVerifiedPackage(bytes, digest(bytes), '9.0.0'));
   bundle.files[0].path = '../outside';

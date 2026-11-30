@@ -46,7 +46,7 @@ export function adaptPluginSource(source, settings) {
     `globalThis.__agyInitialSettings=${JSON.stringify(webSettings(settings))};`);
   source = adaptNativeBindings(localizeStagePrompt(source));
   const slot = "tab==='quota'?h(Quotas)";
-  const aboutSlot = /^([ \t]*)h\(About\),$/gm;
+  const aboutSlot = /^([ \t]*)h\(About\)(\)?,)$/gm;
   if (!source.includes(slot) || !source.includes("['quota',opts.multiAccount?") || !aboutSlot.test(source)) {
     throw Error('插件账号页结构不兼容，停止注入');
   }
@@ -55,7 +55,7 @@ export function adaptPluginSource(source, settings) {
   source = source.replaceAll("['quota',opts.multiAccount?text('账号与额度','Accounts & Quota'):'额度']", "['quota','账号与额度']");
   source = source.replaceAll("['quota',opts.multiAccount?text('账号与额度','Accounts & Quota'):text('额度','Quota')]", "['quota','账号与额度']");
   return source.replace(aboutSlot,
-    '$1h(globalThis.__agyWebFailoverSetting),h(globalThis.__agyWebCoreUpdate),h(About),');
+    '$1h(globalThis.__agyWebFailoverSetting),h(globalThis.__agyWebCoreUpdate),h(About)$2');
 }
 
 export function managedHub(home, service = 'agy-server') {

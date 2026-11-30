@@ -4,8 +4,8 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 const ITEMS = new Set(['ui', 'assets', 'rules', 'skills', 'sidecars', 'lib', 'scripts', 'docs', 'package.json',
-  'package-lock.json', 'plugin.json', 'hooks.json', 'project.json', 'README.md', 'README_EN.md', 'LICENSE',
-  'install.ps1', 'uninstall.ps1', 'install.sh', 'uninstall.sh']);
+  'package-lock.json', 'plugin.json', 'hooks.json', 'mcp_config.json', 'project.json', 'README.md', 'README_EN.md',
+  'LICENSE', 'install.ps1', 'uninstall.ps1', 'install.sh', 'uninstall.sh']);
 export const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 
 export function decodeVerifiedPackage(bytes, sha256, version) {

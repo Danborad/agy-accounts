@@ -2,6 +2,14 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 与语义化版本。
 
+## [1.11.4] - 2026-11-30
+
+### 修复
+
+- 修复 Powertools `v2.18.0+` / `v2.19.0` 网页端更新失败问题：
+  - 更新包白名单 [powertools/update-package.mjs](powertools/update-package.mjs) 补充允许顶层 `mcp_config.json`，不再被安全拦截为「安装包路径无效」。
+  - 兼容 Powertools `v2.19.0` 设置页把 `h(About)` 置于容器末尾（`h(About)),`）的新写法，保证服务端自动切换与核心更新卡片正常注入。
+
 ## [1.11.3] - 2026-11-29
 
 ### 修复
