@@ -2,7 +2,7 @@
 (() => {
   if (window !== window.top || window.__agyPowertoolsWeb) return;
   const endpoint = '/__agy-powertools/';
-  const assetVersion = '12';
+  const assetVersion = '13';
   window.__agyPowertoolsWeb = { transport: 'same-origin' };
   window.__agyPowertoolsWeb.rpc = async (method, payload = {}) => {
     const response = await fetch(`${endpoint}rpc`, {
@@ -78,8 +78,9 @@
     .agy-server-percent{width:42px;text-align:right;font-variant-numeric:tabular-nums}
     .agy-server-reset{font-size:11px;margin-left:auto}
     [data-server-account]{padding:16px}
-    [data-testid="agy-page-tabs"]{overflow-x:auto;max-width:100%;scrollbar-width:none;white-space:nowrap}
-    [data-testid="agy-page-tabs"]>button{flex-shrink:0}
+    .pt-header{max-width:var(--pt-page-width,960px)}
+    .pt-header>.pt-toolbar{min-width:0}
+    [data-agy-web-notice]{width:100%;max-width:var(--pt-page-width,880px);margin:10px auto 0;font-size:12px;line-height:1.6;opacity:.65}
     .agy-server-button{cursor:pointer;padding:7px 12px;border:1px solid var(--border);border-radius:8px}
     .agy-server-button:disabled{opacity:.5;cursor:default}
     .agy-server-switch-pill{flex:none;cursor:pointer;padding:6px 14px;border:1px solid var(--border,#333);border-radius:999px;background:var(--secondary,#222);color:var(--muted-foreground,#9ca3af);font-size:12px;font-weight:600;white-space:nowrap}
@@ -165,8 +166,8 @@
       const note = document.createElement('p');
       note.dataset.agyWebNotice = '';
       note.textContent = '账号额度与手动切换在「账号与额度」页；自动切换开关与核心更新在「设置」页；费用仅为 API 参考估算，不是订阅账单。';
-      note.style.cssText = 'font-size:12px;line-height:1.6;opacity:.65;margin:12px 0';
-      page.parentElement.after(note);
+      const header = page.closest('.pt-header');
+      (header || page.parentElement).after(note);
     }
   };
   let controlsScheduled = false;
@@ -180,6 +181,7 @@
   };
   const observer = new MutationObserver(scheduleControls);
   observer.observe(document.documentElement, { childList: true, subtree: true });
+  scheduleControls();
 
   let loaded = false;
   const load = () => {

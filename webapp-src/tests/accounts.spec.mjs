@@ -187,3 +187,49 @@ test('设置页服务端自动切换开关可读写并同步状态', async ({ pa
     await expect(page.getByTestId('agy-server-failover-status')).toContainText('自动切换已关闭');
     expect(await page.evaluate(() => window.failoverCalls)).toEqual([{ enabled: false }]);
 });
+
+test('Powertools 网页提示条放在 header 外部，不挤压顶部导航栏标签页', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.route('http://localhost:4173/header-layout-test', route => route.fulfill({
+        contentType: 'text/html',
+        body: [
+            '<style>',
+            '  .pt-header{max-width:880px;width:100%;margin-inline:auto;display:grid;grid-template-columns:max-content minmax(0,1fr);align-items:center;gap:12px 20px}',
+            '  .pt-header>.pt-toolbar{display:flex;align-items:center;justify-content:flex-end;gap:10px;min-width:0}',
+            '  .pt-tabs{display:inline-flex;align-items:center;max-width:100%;overflow-x:auto}',
+            '  .pt-tab{flex:none;padding:0 10px;white-space:nowrap}',
+            '</style>',
+            '<div class="pt-header-wrap">',
+            '  <header class="pt-header">',
+            '    <h1>Powertools</h1>',
+            '    <div class="pt-toolbar">',
+            '      <nav class="pt-tabs" data-testid="agy-page-tabs">',
+            '        <button class="pt-tab">概览</button>',
+            '        <button class="pt-tab">请求事件</button>',
+            '        <button class="pt-tab">错误事件</button>',
+            '        <button class="pt-tab">账号与额度</button>',
+            '        <button class="pt-tab">价格</button>',
+            '        <button class="pt-tab">设置</button>',
+            '      </nav>',
+            '      <button type="button">刷新</button>',
+            '    </div>',
+            '  </header>',
+            '</div>',
+        ].join(''),
+    }));
+    await page.goto('http://localhost:4173/header-layout-test');
+    await page.addScriptTag({ content: browserScript });
+    await expect(page.locator('[data-agy-web-notice]')).toBeVisible();
+    const layout = await page.evaluate(() => {
+        const header = document.querySelector('.pt-header');
+        const notice = document.querySelector('[data-agy-web-notice]');
+        const tabs = document.querySelector('[data-testid="agy-page-tabs"]');
+        return {
+            noticeInsideHeader: header.contains(notice),
+            scrollWidth: tabs.scrollWidth,
+            clientWidth: tabs.clientWidth,
+        };
+    });
+    expect(layout.noticeInsideHeader).toBe(false);
+    expect(layout.scrollWidth).toBeLessThanOrEqual(layout.clientWidth + 1);
+});

@@ -64,6 +64,9 @@ export async function verifyPlugin(pluginDir, dataDir) {
     const version = await page.evaluate(() => window.__agyPowertools?.version);
     if (version !== plugin.version) throw Error('插件版本未正确挂载');
     await page.getByTestId('agy-management-trigger').click();
+    await page.getByTestId('agy-page-tabs').waitFor({ state: 'visible' });
+    const tabsOverflow = await page.getByTestId('agy-page-tabs').evaluate(el => el.scrollWidth > el.clientWidth + 1);
+    if (tabsOverflow) throw Error('顶部导航标签存在横向截断');
     await page.getByTestId('agy-tab-quota').click();
     await page.getByTestId('agy-server-accounts').waitFor({ state: 'visible' });
     await page.waitForFunction(() => document.querySelector('[data-server-account]')
