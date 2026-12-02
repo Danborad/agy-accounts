@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { once } from 'node:events';
@@ -123,7 +123,7 @@ test('桥接认证、Origin 校验和 RPC 白名单', async t => {
     assert.equal((await rpc('dashboard')).status, 200);
     const invalid = await fetch(`${base}/rpc`, { method: 'POST', headers, body: 'not-json' });
     assert.equal(invalid.status, 400);
-    const large = await rpc('settings.get', { ignored: 'x'.repeat(65536) });
+    const large = await rpc('settings.get', { ignored: 'x'.repeat(524288) });
     assert.equal(large.status, 413);
 });
 
@@ -218,4 +218,140 @@ test('HTML 沙箱预览支持同目录内联与跳转，并拒绝敏感目录与
     assert.equal(resp.status, 200);
     const data = await resp.json();
     assert.equal(data.name, 'index.html');
+});
+
+test('网页版支持自定义供应商、翻译/预测及自定义 CSS，同时防止 SSRF 与密钥泄露', async t => {
+    const dataDir = mkdtempSync(join(tmpdir(), 'agy-beta-test-'));
+    const plugin = fixture();
+    const providers = [];
+    plugin.dataDir = dataDir;
+    plugin.betaScript = 'globalThis.__agyBetaAi={mountBetaAi(){return{sync(){},dispose(){}};}};';
+    plugin.store = {
+        state: {
+            enabled: true, compact: true, language: 'zh-CN', customCssEnabled: true,
+            betaThinkingTranslate: true, betaThinkingEngine: 'ai', betaAiModel: 'p1::gpt-4o',
+            betaComposerPredict: true,
+        },
+        get() { return this.state; },
+        set(patch) { return (this.state = { ...this.state, ...patch }); },
+        reset() { return (this.state = { enabled: true, compact: true, language: 'zh-CN', customCssEnabled: false }); },
+    };
+    plugin.aiProviders = {
+        list: () => [...providers],
+        get: id => providers.find(p => p.id === id) || null,
+        upsert: item => {
+            const saved = { ...item, id: item.id || 'p1' };
+            const idx = providers.findIndex(p => p.id === saved.id);
+            if (idx >= 0) providers[idx] = saved; else providers.push(saved);
+            return { ok: true, provider: saved, providers: [...providers] };
+        },
+        remove: id => {
+            const idx = providers.findIndex(p => p.id === id);
+            if (idx >= 0) providers.splice(idx, 1);
+            return { removed: idx >= 0, providers: [...providers] };
+        },
+        resolveModel: ref => {
+            const [providerId, model] = String(ref || '').split('::');
+            const p = providers.find(item => item.id === providerId);
+            if (!p) return { ok: false, code: 'provider-not-found', error: '供应商不存在' };
+            return { ok: true, protocol: p.protocol, baseUrl: p.baseUrl, apiKey: p.apiKey, model };
+        },
+    };
+    plugin.aiProvider = {
+        DEFAULT_BASE_URLS: { openai: 'https://api.openai.com/v1' },
+        isLoopbackHost: host => ['localhost', '127.0.0.1', '[::1]', '::1'].includes(String(host).toLowerCase()),
+        validateAiEndpoint: ({ protocol, baseUrl, apiKey, requireKeyForRemote }) => {
+            if (!['openai', 'openai-responses', 'anthropic', 'gemini'].includes(protocol)) {
+                return { ok: false, code: 'invalid-provider', error: '协议无效' };
+            }
+            if (requireKeyForRemote && !String(baseUrl || '').includes('127.0.0.1') && !apiKey) {
+                return { ok: false, code: 'api-key-required', error: '需要密钥' };
+            }
+            return { ok: true, protocol, baseUrl: baseUrl || 'https://api.openai.com/v1' };
+        },
+        listModels: async ({ apiKey }) => apiKey === 'secret-bad'
+            ? { ok: false, code: 'auth', error: `rejected key ${apiKey}` }
+            : { ok: true, models: ['gpt-4o', 'gpt-4o-mini'] },
+        testConnection: async ({ model }) => ({ ok: true, latencyMs: 12, model: model || 'gpt-4o' }),
+    };
+    plugin.thinkingTranslator = {
+        translate: async ({ text, aiConfig }) => ({ ok: true, text: `译:${text}(${aiConfig?.model})`, engine: 'ai' }),
+        translateBatch: async ({ items }) => ({ ok: true, results: items.map(t => ({ text: `译:${t}` })) }),
+        purgeCache: () => {},
+    };
+    plugin.intentPredictor = {
+        predict: async ({ aiConfig }) => ({ ok: true, suggestion: `继续(${aiConfig?.model})` }),
+    };
+    plugin.native = {
+        CUSTOM_CSS_MAX_BYTES: 256 * 1024,
+        loadCustomCss: dir => {
+            try { return readFileSync(join(dir, 'custom.css'), 'utf8'); } catch { return ''; }
+        },
+        saveCustomCss: (dir, css) => {
+            writeFileSync(join(dir, 'custom.css'), css, 'utf8');
+            return { ok: true, css, path: join(dir, 'custom.css'), bytes: Buffer.byteLength(css), maxBytes: 256 * 1024 };
+        },
+    };
+    plugin.settingsMod = {
+        exportSettingsPayload: s => ({ format: 'agy-powertools-settings', schemaVersion: 1, settings: s }),
+        sanitizeImportedSettings: raw => {
+            const obj = JSON.parse(raw);
+            return { patch: obj.settings, appliedCount: 1, importedKeys: ['compact'], skippedKeys: [], strippedProxyAuth: false };
+        },
+    };
+
+    const server = createBridge({ plugin, secret, scriptSource: '' });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    t.after(() => new Promise(resolve => server.close(resolve)));
+    const base = `http://127.0.0.1:${server.address().port}`;
+    const rpc = (method, extra = {}) => fetch(`${base}/rpc`, {
+        method: 'POST', headers, body: JSON.stringify({ id: 1, method, ...extra }),
+    });
+
+    assert.equal((await fetch(`${base}/beta-ai.js`)).status, 403);
+    assert.match(await (await fetch(`${base}/beta-ai.js`, { headers })).text(), /mountBetaAi/);
+
+    const ssrf = await rpc('beta.aiListModels', { protocol: 'openai', baseUrl: 'http://127.0.0.1:8790', apiKey: 'sk-x' });
+    assert.equal(ssrf.status, 400);
+
+    const leaked = await (await rpc('beta.aiListModels', {
+        protocol: 'openai', baseUrl: 'http://192.168.31.63:3500', apiKey: 'secret-bad',
+    })).json();
+    assert.equal(leaked.ok, false);
+    assert.ok(!leaked.error.includes('secret-bad'));
+    assert.ok(leaked.error.includes('[REDACTED]'));
+
+    const listed = await (await rpc('beta.aiListModels', {
+        protocol: 'openai', baseUrl: 'http://192.168.31.63:3500', apiKey: 'sk-valid-key',
+    })).json();
+    assert.deepEqual(listed, { ok: true, models: ['gpt-4o', 'gpt-4o-mini'] });
+
+    const saved = await (await rpc('beta.providerSave', {
+        name: 'Mexai', protocol: 'openai', baseUrl: 'http://192.168.31.63:3500', apiKey: 'sk-valid-key', models: ['gpt-4o'],
+    })).json();
+    assert.equal(saved.ok, true);
+    assert.equal((await (await rpc('beta.providersList')).json()).providers.length, 1);
+
+    const tested = await (await rpc('beta.aiTest', { model: 'p1::gpt-4o' })).json();
+    assert.equal(tested.ok, true);
+
+    const tr = await (await rpc('beta.translateThinking', { text: 'hello' })).json();
+    assert.equal(tr.text, '译:hello(gpt-4o)');
+
+    const pr = await (await rpc('beta.predictIntent', { turns: [] })).json();
+    assert.equal(pr.suggestion, '继续(gpt-4o)');
+
+    const cssSet = await (await rpc('customCss.set', { css: 'body{opacity:0.99}' })).json();
+    assert.equal(cssSet.ok, true);
+    assert.equal((await (await rpc('customCss.get')).json()).css, 'body{opacity:0.99}');
+
+    const exported = await (await rpc('settings.export')).json();
+    assert.equal(exported.format, 'agy-powertools-settings');
+    const imported = await (await rpc('settings.import', { payload: JSON.stringify(exported) })).json();
+    assert.equal(imported.settings.multiAccount, false);
+
+    const deleted = await (await rpc('beta.providerDelete', { providerId: 'p1' })).json();
+    assert.equal(deleted.removed, true);
+    assert.equal(deleted.settings.betaAiModel, '');
 });

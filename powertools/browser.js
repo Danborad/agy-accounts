@@ -2,13 +2,34 @@
 (() => {
   if (window !== window.top || window.__agyPowertoolsWeb) return;
   const endpoint = '/__agy-powertools/';
-  const assetVersion = '13';
+  const assetVersion = '14';
+  let betaAiPromise = null;
+  function loadBetaAiModule() {
+    if (typeof globalThis.__agyBetaAi?.mountBetaAi === 'function') return Promise.resolve({ ok: true });
+    if (betaAiPromise) return betaAiPromise;
+    betaAiPromise = new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = `${endpoint}beta-ai.js?v=${assetVersion}`;
+      script.onload = () => {
+        if (typeof globalThis.__agyBetaAi?.mountBetaAi === 'function') resolve({ ok: true });
+        else reject(Error('高级功能脚本初始化失败'));
+      };
+      script.onerror = () => reject(Error('加载高级功能模块失败'));
+      document.head.append(script);
+    }).catch(error => { betaAiPromise = null; throw error; });
+    return betaAiPromise;
+  }
+  function rpcTimeoutMs(method) {
+    if (method === 'beta.translateThinking' || method === 'beta.translateBatch') return 65000;
+    if (method === 'beta.aiTest' || method === 'beta.aiListModels' || method === 'external.workers.send') return 30000;
+    return 18000;
+  }
   window.__agyPowertoolsWeb = { transport: 'same-origin' };
   window.__agyPowertoolsWeb.rpc = async (method, payload = {}) => {
     const response = await fetch(`${endpoint}rpc`, {
       method: 'POST', credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json', 'X-Agy-Powertools': '1' },
-      body: JSON.stringify({ ...payload, id: 1, method }), signal: AbortSignal.timeout(18000),
+      body: JSON.stringify({ ...payload, id: 1, method }), signal: AbortSignal.timeout(rpcTimeoutMs(method)),
     });
     const data = await response.json();
     if (!response.ok || data.error) throw Error(data.error || '插件服务暂时不可用');
@@ -18,15 +39,31 @@
     let request;
     try {
       request = JSON.parse(payload);
+      if (request.method === 'beta.ensureLoaded') {
+        const reply = await loadBetaAiModule();
+        window.__agyPowertoolsReceive?.(request.id, reply);
+        return;
+      }
       const response = await fetch(`${endpoint}rpc`, {
         method: 'POST',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json', 'X-Agy-Powertools': '1' },
         body: payload,
-        signal: AbortSignal.timeout(18000),
+        signal: AbortSignal.timeout(rpcTimeoutMs(request.method)),
       });
       const reply = await response.json().catch(() => ({ error: '插件服务暂时不可用，请刷新页面重试。' }));
       if (response.status === 401) reply.error = '网页登录已过期，请重新登录后刷新。';
+      if (request.method === 'customCss.set' && reply.ok && typeof reply.css === 'string') {
+        globalThis.__agyApplyCustomCss?.(reply.css, reply.active, reply.revision);
+      }
+      if ((request.method === 'settings.set' || request.method === 'settings.reset') && !reply.error
+          && typeof reply.customCssEnabled === 'boolean') {
+        globalThis.__agyApplyCustomCss?.(globalThis.__agyCustomCss || '', Boolean(reply.enabled !== false && reply.customCssEnabled));
+      }
+      if (request.method === 'settings.import' && !reply.error && reply.settings
+          && typeof reply.settings.customCssEnabled === 'boolean') {
+        globalThis.__agyApplyCustomCss?.(globalThis.__agyCustomCss || '', Boolean(reply.settings.enabled !== false && reply.settings.customCssEnabled));
+      }
       if (request.method === 'update.install' && !reply.error) {
         window.__agyPowertoolsWeb.updateInstalling = true;
         sessionStorage.setItem('agy-plugin-web-update-version', reply.version);
@@ -40,8 +77,8 @@
         if (['failed', 'rolled-back'].includes(reply.status)) window.__agyPowertoolsWeb.updateInstalling = false;
       }
       window.__agyPowertoolsReceive?.(request.id, reply);
-    } catch {
-      if (request) window.__agyPowertoolsReceive?.(request.id, { error: '插件连接失败，请稍后刷新页面。' });
+    } catch (error) {
+      if (request) window.__agyPowertoolsReceive?.(request.id, { error: error?.message || '插件连接失败，请稍后刷新页面。' });
     }
   };
 

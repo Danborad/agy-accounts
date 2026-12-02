@@ -12,13 +12,13 @@ location = /__agy-powertools-auth {
 
 location /__agy-powertools/ {
     auth_request /__agy-powertools-auth;
-    client_max_body_size 64k;
+    client_max_body_size 512k;
     proxy_pass http://127.0.0.1:8791/;
     proxy_set_header X-Agy-Powertools-Bridge "__BRIDGE_KEY__";
     proxy_set_header X-Forwarded-Host $http_host;
     proxy_set_header Origin $http_origin;
     proxy_set_header Cookie "";
     proxy_set_header Connection "";
-    proxy_read_timeout 20s;
+    proxy_read_timeout 75s;
     proxy_cache off;
 }
